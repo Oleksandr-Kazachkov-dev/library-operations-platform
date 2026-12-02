@@ -58,3 +58,8 @@ dialog form { gap: 13px; }
 .panel > .integration-actions { margin-top: 10px; }
 .integration-actions a { color: var(--accent); font-weight: 650; }
 .billing-options { display: grid; gap: 7px; margin-top: 10px; }
+
+.knowledge { margin-top: 24px; }
+.knowledge .search { flex-wrap: wrap; }
+.knowledge .search input { flex: 1 1 210px; }
+.knowledge-answer { white-space: pre-wrap; overflow-wrap: anywhere; }

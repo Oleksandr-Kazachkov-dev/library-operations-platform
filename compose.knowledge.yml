@@ -1,0 +1,71 @@
+services:
+  api:
+    environment:
+      KNOWLEDGE_ENABLED: "true"
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_CHAT_MODEL: "${OLLAMA_CHAT_MODEL:-gemma3:4b}"
+      OLLAMA_EMBEDDING_MODEL: "${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}"
+      KNOWLEDGE_QDRANT_URL: http://qdrant:6333
+      KNOWLEDGE_S3_ENDPOINT: http://minio:9000
+      KNOWLEDGE_S3_BUCKET: library-knowledge
+      KNOWLEDGE_S3_REGION: us-east-1
+      KNOWLEDGE_S3_ACCESS_KEY: "${KNOWLEDGE_S3_ACCESS_KEY:-library-demo}"
+      KNOWLEDGE_S3_SECRET_KEY: "${KNOWLEDGE_S3_SECRET_KEY:-library-demo-secret}"
+      KNOWLEDGE_NEO4J_URL: bolt://neo4j:7687
+      KNOWLEDGE_NEO4J_PASSWORD: "${KNOWLEDGE_NEO4J_PASSWORD:-library-graph-demo}"
+    depends_on:
+      ollama-init: { condition: service_completed_successfully }
+      minio-init: { condition: service_completed_successfully }
+      qdrant: { condition: service_started }
+      neo4j: { condition: service_healthy }
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - knowledge_models:/root/.ollama
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama: { condition: service_started }
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_CHAT_MODEL: "${OLLAMA_CHAT_MODEL:-gemma3:4b}"
+      OLLAMA_EMBEDDING_MODEL: "${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}"
+    entrypoint: ["/bin/sh", "-ec", "until ollama list >/dev/null 2>&1; do sleep 2; done; ollama pull \"$$OLLAMA_CHAT_MODEL\"; ollama pull \"$$OLLAMA_EMBEDDING_MODEL\""]
+  qdrant:
+    image: qdrant/qdrant:v1.17.0
+    volumes:
+      - knowledge_vectors:/qdrant/storage
+  minio:
+    image: minio/minio:latest
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: "${KNOWLEDGE_S3_ACCESS_KEY:-library-demo}"
+      MINIO_ROOT_PASSWORD: "${KNOWLEDGE_S3_SECRET_KEY:-library-demo-secret}"
+    volumes:
+      - knowledge_objects:/data
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio: { condition: service_started }
+    environment:
+      MINIO_ROOT_USER: "${KNOWLEDGE_S3_ACCESS_KEY:-library-demo}"
+      MINIO_ROOT_PASSWORD: "${KNOWLEDGE_S3_SECRET_KEY:-library-demo-secret}"
+    entrypoint: ["/bin/sh", "-ec", "until mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" >/dev/null 2>&1; do sleep 2; done; mc mb --ignore-existing local/library-knowledge"]
+  neo4j:
+    image: neo4j:5.26-community
+    environment:
+      NEO4J_AUTH: "neo4j/${KNOWLEDGE_NEO4J_PASSWORD:-library-graph-demo}"
+      KNOWLEDGE_NEO4J_PASSWORD: "${KNOWLEDGE_NEO4J_PASSWORD:-library-graph-demo}"
+    volumes:
+      - knowledge_graph:/data
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$$KNOWLEDGE_NEO4J_PASSWORD\" 'RETURN 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  knowledge_models:
+  knowledge_vectors:
+  knowledge_objects:
+  knowledge_graph:

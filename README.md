@@ -1,6 +1,6 @@
 # Library Operations Platform
 
-A full-stack demo for browsing an engineering library, reserving and returning books, and following personal activity in real time, and trying sandbox payments or recurring library support. The complete workflow runs on a local stack with seeded catalog data.
+A full-stack demo for browsing an engineering library, reserving and returning books, and following personal activity in real time, and trying sandbox payments or recurring library support. The optional Knowledge Assistant answers questions about each reader’s uploaded documents. The complete workflow runs on a local stack with seeded catalog data.
 
 | Layer | Implementation |
 | --- | --- |
@@ -11,6 +11,7 @@ A full-stack demo for browsing an engineering library, reserving and returning b
 | Integrations | Twilio Voice JavaScript SDK, signed TwiML webhooks, Google Calendar API with service-account authorization |
 | Real-time transport | Socket.IO for public inventory invalidation, SSE for private account activity |
 | Billing | Stripe Checkout and PayPal Sandbox, one-time payments, subscriptions, verified webhooks, idempotency |
+| Applied AI | LangChain, Ollama, Qdrant, MinIO, Neo4j, hybrid retrieval, citations, and offline evaluation |
 | Observability | Structured JSON request logs, request IDs, payment webhook outcomes |
 | Delivery | Docker Compose, GitHub Actions, API integration tests against PostgreSQL and Redis |
 
@@ -78,6 +79,28 @@ The library works with the billing variables blank. Configure a provider to show
 
 [Stripe Checkout API](https://docs.stripe.com/api/checkout/sessions/create) · [Stripe webhook verification](https://docs.stripe.com/webhooks/signature) · [PayPal Orders API](https://developer.paypal.com/api/orders/v2) · [PayPal Subscriptions API](https://developer.paypal.com/api/subscriptions/v1) · [PayPal webhook verification](https://developer.paypal.com/api/webhooks/v1)
 
+## Knowledge Assistant
+
+Enable the local AI stack with the optional Compose overlay. The first run downloads the selected Ollama models. The default models are `gemma3:4b` and `nomic-embed-text`. The app uses PostgreSQL, Redis, MinIO, Qdrant, and Neo4j alongside Ollama.
+
+```bash
+docker compose -f compose.yml -f compose.knowledge.yml up --build
+```
+
+Sign in and open **Knowledge Assistant**. Upload one or more synthetic PDF, DOCX, Markdown, or TXT files, wait for **Ready**, then ask a question whose answer appears in an uploaded document. The upload limit is 6 MiB per file, the indexing limit is 60,000 extracted characters per document, and PDFs are limited to the first 80 pages. Scanned PDFs require an OCR step outside this demo.
+
+| Stage | Implementation |
+| --- | --- |
+| Ingest | S3-compatible object storage, PostgreSQL document and chunk metadata, concurrent BullMQ indexing with retries |
+| Retrieve | Overlapping parent and child chunks, BM25 keyword search, LangChain embeddings in Qdrant, tenant filtering, English and Ukrainian query expansion, and reciprocal rank fusion |
+| Answer | LangChain structured output from local Ollama. Exact quotes are checked against source excerpts and a second model pass evaluates whether the quotes support the draft. Unsupported answers are withheld. |
+| Deliver | Authenticated SSE for citations and verified answer text. Neo4j can add related document suggestions based on shared topics. Verification completes before answer text is sent. |
+| Evaluate | The offline fixture checks grounded rate, citation coverage, answer token coverage, refusal behavior, and document isolation. Run it with PostgreSQL and Redis available using `npm run eval:knowledge -w @library/api`. |
+
+For a Node.js run, enable `KNOWLEDGE_ENABLED=true` and point the `OLLAMA_*` and `KNOWLEDGE_*` variables to accessible services. Create the private S3 bucket before uploading and grant the API permission for object reads and writes. Set the Neo4j URL and password to enable graph suggestions. Use a fresh Qdrant collection name when changing the embedding model or vector dimensions.
+
+[LangChain ChatOllama](https://docs.langchain.com/oss/javascript/integrations/chat/ollama) · [LangChain Ollama embeddings](https://docs.langchain.com/oss/javascript/integrations/embeddings/ollama) · [Qdrant query API](https://api.qdrant.tech/api-reference/search/query-points)
+
 ## API modules
 
 | Module | Responsibility |
@@ -86,6 +109,7 @@ The library works with the billing variables blank. Configure a provider to show
 | [Catalog](apps/api/src/catalog) and [Reservations](apps/api/src/reservations) | Indexed catalog search and transactional reservation commands |
 | [Notifications](apps/api/src/notifications) and [Inventory](apps/api/src/inventory) | BullMQ dispatch and delivery, personal SSE feed, public WebSocket invalidation |
 | [Integrations](apps/api/src/integrations) | Google Calendar and Twilio Voice submodules |
+| [Knowledge](apps/api/src/knowledge) | Document ingestion, tenant-scoped retrieval, answer verification, and SSE |
 | [Payments](apps/api/src/payments) | Checkout controllers, billing service, PostgreSQL repository, Stripe and PayPal adapters |
 | [Health](apps/api/src/health), [Database](apps/api/src/database), [Logging](apps/api/src/logging) | Health check, Prisma lifecycle, and structured HTTP logs |
 
@@ -101,6 +125,15 @@ HTTP requests get an `X-Request-Id` and a JSON log with the method, route templa
 
 Starting points: [initial migration](apps/api/prisma/migrations/20261202000000_init/migration.sql), [reservation transactions](apps/api/src/reservations/reservations.repository.ts), [dispatcher and SSE](apps/api/src/notifications), [Socket.IO gateway](apps/api/src/inventory), [Twilio](apps/api/src/integrations/twilio-voice), [Google Calendar](apps/api/src/integrations/google-calendar), [billing](apps/api/src/payments), [API integration tests](apps/api/test).
 
-## Portfolio
+## Portfolio evidence
 
-This demo covers TypeScript, Node.js, NestJS, React, Next.js, SQL modeling, third-party APIs, asynchronous work, and real-time updates. The related [RAG backend](https://github.com/Oleksandr-Kazachkov-dev/RAG) covers retrieval, streaming answers, grounding, and evaluation. [NestFull](https://github.com/Oleksandr-Kazachkov-dev/NestFull) is the original NestJS and MongoDB REST API.
+| CV area | Where to see it |
+| --- | --- |
+| TypeScript, Node.js, NestJS, React, Next.js, PostgreSQL, Prisma and Swagger | [API modules](#api-modules), [catalog](apps/api/src/catalog), and [dashboard](apps/web/app) |
+| Redis, BullMQ, WebSockets, Socket.IO, SSE, idempotency, retries and transaction boundaries | [Reservations](apps/api/src/reservations), [notifications](apps/api/src/notifications), [inventory](apps/api/src/inventory), and [billing](apps/api/src/payments) |
+| Stripe, PayPal, Twilio Voice and Google Calendar | The [billing](#sandbox-billing) and [provider](#enable-provider-integrations) demos |
+| LangChain, Ollama, Qdrant, BM25, Neo4j, S3-compatible storage, grounding and evaluation | The [Knowledge Assistant](#knowledge-assistant) and the separate [RAG repository](https://github.com/Oleksandr-Kazachkov-dev/RAG) |
+| Docker, Compose, automated testing and CI | [Dockerfile](Dockerfile), [Compose](compose.yml), [integration tests](apps/api/test), and [GitHub Actions](.github/workflows/ci.yml) |
+| MongoDB and JWT API sample | [NestFull](https://github.com/Oleksandr-Kazachkov-dev/NestFull) |
+
+The [engineering profile](https://github.com/Oleksandr-Kazachkov-dev#core-skills) also describes commercial work with Gmail delegation, HubSpot, Odoo, Firebase, Agora, FlightScope, Vue.js, AWS deployment services, Kubernetes, GitLab CI, and other test tooling. Those systems are presented there as experience. This application implements the examples linked in the table.

@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { VoiceDesk } from './voice-desk';
 import { Billing } from './billing';
+import { Knowledge } from './knowledge';
 
 const base = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 type Book = {
@@ -322,6 +323,8 @@ export default function Dashboard() {
           {session && <Billing key={session.account.email} token={session.token} request={request} />}
         </aside>
       </div>
+
+      {session && <Knowledge key={session.account.email} token={session.token} base={base} />}
 
       <dialog ref={authDialog} aria-labelledby="auth-title" onClose={() => setNotice('')}>
         <form onSubmit={authenticate} key={String(register)}>

@@ -25,6 +25,7 @@ model Account {
   reservations Reservation[]
   events       OutboxEvent[]
   payments     Payment[]
+  documents    KnowledgeDocument[]
 }
 
 model Book {
@@ -116,4 +117,37 @@ model PaymentEvent {
   receivedAt     DateTime        @default(now())
 
   @@id([provider, externalId])
+}
+
+
+enum KnowledgeStatus {
+  PENDING
+  READY
+  FAILED
+}
+
+model KnowledgeDocument {
+  id         String            @id @default(uuid()) @db.Uuid
+  accountId  String            @db.Uuid
+  name       String
+  objectKey  String            @unique
+  format     String
+  status     KnowledgeStatus   @default(PENDING)
+  createdAt  DateTime          @default(now())
+  account    Account           @relation(fields: [accountId], references: [id])
+  chunks     KnowledgeChunk[]
+
+  @@index([accountId, createdAt])
+  @@index([status, createdAt])
+}
+
+model KnowledgeChunk {
+  id          String            @id @default(uuid()) @db.Uuid
+  documentId  String            @db.Uuid
+  ordinal     Int
+  text        String
+  parentText  String
+  document    KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, ordinal])
 }
