@@ -57,3 +57,4 @@ dialog form { gap: 13px; }
 .integration-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .panel > .integration-actions { margin-top: 10px; }
 .integration-actions a { color: var(--accent); font-weight: 650; }
+.billing-options { display: grid; gap: 7px; margin-top: 10px; }

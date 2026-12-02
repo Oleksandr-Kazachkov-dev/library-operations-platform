@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { VoiceDesk } from './voice-desk';
+import { Billing } from './billing';
 
 const base = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 type Book = {
@@ -318,6 +319,7 @@ export default function Dashboard() {
             const result = await request<{ token: string }>('/integrations/twilio/voice-token', { post: true, token: session.token });
             return result.token;
           }} />}
+          {session && <Billing key={session.account.email} token={session.token} request={request} />}
         </aside>
       </div>
 

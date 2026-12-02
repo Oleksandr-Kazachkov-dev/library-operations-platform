@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { GoogleCalendarClient, GoogleCalendar } = require('../dist/integrations/google-calendar.js');
+const { GoogleCalendarClient } = require('../dist/integrations/google-calendar/google-calendar.client.js');
+const { GoogleCalendarService } = require('../dist/integrations/google-calendar/google-calendar.service.js');
 
 test('calendar reminders use one stable ID and an exclusive all-day end across retries', async () => {
   const calls = [];
@@ -45,9 +46,9 @@ test('calendar reminders require an owned, active reservation before contacting 
   let result = null;
   let filter;
   try {
-    const calendar = new GoogleCalendar({ reservation: {
-      async findFirst({ where }) { filter = where; return result; },
-    } });
+    const calendar = new GoogleCalendarService({
+      async findReminder(accountId, id) { filter = { accountId, id }; return result; },
+    });
     await assert.rejects(calendar.addReminder('another-account', 'a-reservation'), (error) => error.getStatus() === 404);
     assert.deepEqual(filter, { accountId: 'another-account', id: 'a-reservation' });
     result = { id: 'a-reservation', status: 'RETURNED' };

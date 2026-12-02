@@ -2,8 +2,7 @@ import { Logger, OnApplicationShutdown } from '@nestjs/common';
 import { OnGatewayInit, WebSocketGateway } from '@nestjs/websockets';
 import Redis from 'ioredis';
 
-export const inventoryChannel = 'library:inventory:changed';
-export const liveInventoryChannel = () => process.env.LIBRARY_INVENTORY_CHANNEL ?? inventoryChannel;
+import { liveInventoryChannel } from './inventory.channel';
 
 type InventoryNamespace = { emit(event: 'catalog.changed'): void };
 

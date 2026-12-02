@@ -1,15 +1,17 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomUUID } = require('node:crypto');
 const { spawn, execFileSync } = require('node:child_process');
 const { once } = require('node:events');
 const { createServer } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
 const { io } = require('socket.io-client');
 const twilio = require('twilio');
+const Stripe = require('stripe');
+const { PaymentsRepository } = require('../dist/payments/payments.repository.js');
 const { PrismaClient } = require('@prisma/client');
 
-test('search, concurrent reservations, ownership, return, and live notification delivery', async (t) => {
+test('search, reservations, live notifications, signed billing webhooks, idempotency and ownership', async (t) => {
   const instance = randomBytes(6).toString('hex');
   const schema = 'test_' + instance;
   const url = new URL(process.env.DATABASE_URL || 'postgresql://library:library@127.0.0.1:5432/library');
@@ -29,6 +31,10 @@ test('search, concurrent reservations, ownership, return, and live notification 
     TWILIO_AUTH_TOKEN: 'test-only-fake-auth-token',
     TWILIO_TWIML_APP_SID: 'AP' + '3'.repeat(32),
     TWILIO_VOICE_WEBHOOK_URL: 'https://library.example.test/api/integrations/twilio/voice',
+    STRIPE_SECRET_KEY: 'sk_test_local_fixture',
+    STRIPE_WEBHOOK_SECRET: 'whsec_local_fixture',
+    STRIPE_MONTHLY_PRICE_ID: 'price_local_fixture',
+    PAYPAL_CLIENT_ID: '',
   };
   t.after(async () => {
     try {
@@ -68,6 +74,7 @@ test('search, concurrent reservations, ownership, return, and live notification 
   assert.ok(ready, logs);
   const search = await send('/books?q=accelerate');
   assert.equal(search.status, 200);
+  assert.match(search.headers.get('x-request-id'), /^[0-9a-f-]{36}$/);
   const { books } = await search.json();
   assert.equal(books.length, 1);
   assert.equal(books[0].availableCopies, 1);
@@ -167,4 +174,49 @@ test('search, concurrent reservations, ownership, return, and live notification 
   assert.equal((await send(duplicate, { method: 'POST', token: first.token })).status, 201);
   assert.equal((await send(duplicate, { method: 'POST', token: first.token })).status, 409);
   assert.equal((await admin.book.findUnique({ where: { id: multi.id } })).availableCopies, multi.availableCopies - 1);
+
+  const sandboxOptions = await send('/payments/options');
+  assert.deepEqual(await sandboxOptions.json(), {
+    stripe: { oneTime: true, subscription: true },
+    paypal: { oneTime: false, subscription: false },
+  });
+  const payments = new PaymentsRepository(admin);
+  const checkout = { provider: 'STRIPE', kind: 'SUBSCRIPTION', idempotencyKey: randomUUID() };
+  const [payment, retry] = await Promise.all([
+    payments.start(first.account.id, checkout),
+    payments.start(first.account.id, checkout),
+  ]);
+  assert.equal(payment.id, retry.id);
+  assert.equal((await send('/payments/' + payment.id + '/cancel', { method: 'POST', token: second.token })).status, 404);
+  const stripe = new Stripe(env.STRIPE_SECRET_KEY);
+  const now = Math.floor(Date.now() / 1000);
+  function stripeEvent(eventId, type, status, created) {
+    return {
+      id: eventId, type, created, data: { object: {
+        id: 'sub_test_demo', object: 'subscription', status, metadata: { paymentId: payment.id },
+      } },
+    };
+  }
+  async function sendStripe(event, valid = true) {
+    const payload = JSON.stringify(event);
+    const signature = valid ? stripe.webhooks.generateTestHeaderString({ payload, secret: env.STRIPE_WEBHOOK_SECRET }) : 'invalid';
+    return fetch('http://127.0.0.1:' + port + '/api/payments/webhooks/stripe', {
+      method: 'POST', body: payload, headers: { 'Content-Type': 'application/json', 'Stripe-Signature': signature },
+    });
+  }
+  const created = stripeEvent('evt_test_created', 'customer.subscription.created', 'active', now);
+  assert.equal((await sendStripe(created, false)).status, 400);
+  const repeats = await Promise.all([sendStripe(created), sendStripe(created)]);
+  assert.deepEqual(repeats.map(({ status }) => status), [200, 200]);
+  assert.equal(await admin.paymentEvent.count(), 1);
+  assert.equal((await admin.payment.findUnique({ where: { id: payment.id } })).status, 'ACTIVE');
+  assert.equal((await sendStripe(stripeEvent('evt_test_canceled', 'customer.subscription.deleted', 'canceled', now + 2))).status, 200);
+  assert.equal((await sendStripe(stripeEvent('evt_test_delayed', 'customer.subscription.updated', 'active', now + 1))).status, 200);
+  assert.equal((await admin.payment.findUnique({ where: { id: payment.id } })).status, 'CANCELED');
+  assert.equal((await (await send('/payments', { token: first.token })).json()).length, 1);
+  assert.deepEqual(await (await send('/payments', { token: second.token })).json(), []);
+  assert.match(logs, /http.request/);
+  assert.match(logs, /payment.webhook/);
+  assert.doesNotMatch(logs, /demonstration-only|whsec_local_fixture|Stripe-Signature/);
+
 });

@@ -24,6 +24,7 @@ model Account {
   passwordHash String
   reservations Reservation[]
   events       OutboxEvent[]
+  payments     Payment[]
 }
 
 model Book {
@@ -64,4 +65,55 @@ model OutboxEvent {
 
   @@index([accountId, deliveredAt])
   @@index([deliveredAt, createdAt])
+}
+
+
+enum PaymentProvider {
+  STRIPE
+  PAYPAL
+}
+
+enum PaymentKind {
+  ONE_TIME
+  SUBSCRIPTION
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  ACTIVE
+  SUSPENDED
+  CANCELED
+  EXPIRED
+  FAILED
+}
+
+model Payment {
+  id                     String          @id @default(uuid()) @db.Uuid
+  accountId              String          @db.Uuid
+  provider               PaymentProvider
+  kind                   PaymentKind
+  status                 PaymentStatus   @default(PENDING)
+  idempotencyKey         String          @db.Uuid
+  externalId             String?
+  externalSubscription  String?
+  checkoutUrl            String?
+  lastEventAt            DateTime?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  account                Account         @relation(fields: [accountId], references: [id])
+
+  @@unique([accountId, idempotencyKey])
+  @@unique([provider, externalId])
+  @@unique([provider, externalSubscription])
+  @@index([accountId, createdAt])
+}
+
+model PaymentEvent {
+  provider       PaymentProvider
+  externalId     String
+  eventType      String
+  receivedAt     DateTime        @default(now())
+
+  @@id([provider, externalId])
 }

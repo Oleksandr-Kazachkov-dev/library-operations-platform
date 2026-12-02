@@ -1,8 +1,5 @@
-import { BadGatewayException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { GoogleAuth } from 'google-auth-library';
-import { Database } from '../database';
+import { ConflictException } from '@nestjs/common';
 
-const scope = 'https://www.googleapis.com/auth/calendar.events';
 const dayMs = 24 * 60 * 60 * 1000;
 type CalendarEvent = { id: string; htmlLink?: string; status?: string };
 type CalendarTransport = {
@@ -47,44 +44,5 @@ export class GoogleCalendarClient {
     }
 
     return { eventId: event.id, htmlLink: event.htmlLink, dueDate: date };
-  }
-}
-
-@Injectable()
-export class GoogleCalendar {
-  private readonly client?: GoogleCalendarClient;
-
-  constructor(private readonly database: Database) {
-    const calendarId = process.env.GOOGLE_CALENDAR_ID?.trim();
-    const clientEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim();
-    const privateKey = process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.replaceAll('\\n', '\n').trim();
-    if (calendarId && clientEmail && privateKey) {
-      const auth = new GoogleAuth({
-        credentials: { client_email: clientEmail, private_key: privateKey },
-        scopes: [scope],
-      });
-      this.client = new GoogleCalendarClient(auth, calendarId);
-    }
-  }
-
-  get enabled() {
-    return Boolean(this.client);
-  }
-
-  async addReminder(accountId: string, id: string) {
-    if (!this.client) throw new ServiceUnavailableException('Google Calendar is not configured.');
-    const reservation = await this.database.reservation.findFirst({
-      where: { accountId, id },
-      select: { id: true, createdAt: true, status: true, book: { select: { title: true } } },
-    });
-    if (!reservation) throw new NotFoundException('Reservation not found.');
-    if (reservation.status !== 'ACTIVE') throw new ConflictException('Only active reservations can be added to the calendar.');
-
-    try {
-      return await this.client.ensureReminder(reservation.id, reservation.book.title, reservation.createdAt);
-    } catch (error) {
-      if (error instanceof ConflictException) throw error;
-      throw new BadGatewayException('Google Calendar could not save the reminder.');
-    }
   }
 }

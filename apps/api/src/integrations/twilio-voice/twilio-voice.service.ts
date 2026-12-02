@@ -14,7 +14,7 @@ function readConfig() {
 }
 
 @Injectable()
-export class TwilioVoice {
+export class TwilioVoiceService {
   private readonly config = readConfig();
 
   get enabled() {
