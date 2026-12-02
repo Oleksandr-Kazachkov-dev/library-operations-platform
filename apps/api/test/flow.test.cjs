@@ -5,6 +5,8 @@ const { spawn, execFileSync } = require('node:child_process');
 const { once } = require('node:events');
 const { createServer } = require('node:net');
 const { setTimeout: delay } = require('node:timers/promises');
+const { io } = require('socket.io-client');
+const twilio = require('twilio');
 const { PrismaClient } = require('@prisma/client');
 
 test('search, concurrent reservations, ownership, return, and live notification delivery', async (t) => {
@@ -19,6 +21,14 @@ test('search, concurrent reservations, ownership, return, and live notification 
     REDIS_URL: process.env.REDIS_URL || 'redis://127.0.0.1:6379',
     LIBRARY_QUEUE_NAME: 'library-test-' + instance,
     JWT_SECRET: randomBytes(32).toString('hex'),
+    LIBRARY_INVENTORY_CHANNEL: 'library-test-' + instance,
+    GOOGLE_CALENDAR_ID: '',
+    TWILIO_ACCOUNT_SID: 'AC' + '1'.repeat(32),
+    TWILIO_API_KEY_SID: 'SK' + '2'.repeat(32),
+    TWILIO_API_KEY_SECRET: 'test-only-fake-api-key',
+    TWILIO_AUTH_TOKEN: 'test-only-fake-auth-token',
+    TWILIO_TWIML_APP_SID: 'AP' + '3'.repeat(32),
+    TWILIO_VOICE_WEBHOOK_URL: 'https://library.example.test/api/integrations/twilio/voice',
   };
   t.after(async () => {
     try {
@@ -44,11 +54,10 @@ test('search, concurrent reservations, ownership, return, and live notification 
     try { await exited; } finally { clearTimeout(force); }
   });
 
-  function send(path, { method = 'GET', body, token, signal } = {}) {
-    const headers = {};
-    if (body) headers['Content-Type'] = 'application/json';
+  function send(path, { method = 'GET', body, token, signal, headers = {} } = {}) {
+    if (body) headers['Content-Type'] ??= 'application/json';
     if (token) headers.Authorization = 'Bearer ' + token;
-    return fetch('http://127.0.0.1:' + port + '/api' + path, { method, headers, body: JSON.stringify(body), signal });
+    return fetch('http://127.0.0.1:' + port + '/api' + path, { method, headers, body: body instanceof URLSearchParams ? body : JSON.stringify(body), signal });
   }
 
   let ready = false;
@@ -78,6 +87,40 @@ test('search, concurrent reservations, ownership, return, and live notification 
   const login = await send('/accounts/login', { method: 'POST', body: { email: firstUser.email, password: firstUser.password } });
   assert.equal(login.status, 200);
 
+  const status = await send('/integrations/status');
+  assert.deepEqual(await status.json(), { googleCalendar: false, twilioVoice: true });
+  assert.equal((await send('/integrations/twilio/voice-token', { method: 'POST' })).status, 401);
+  const voice = await send('/integrations/twilio/voice-token', { method: 'POST', token: first.token });
+  assert.equal(voice.status, 200);
+  assert.equal(voice.headers.get('cache-control'), 'no-store');
+  const { token } = await voice.json();
+  const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
+  assert.equal(claims.grants.identity, 'library-' + first.account.id);
+  assert.equal(claims.grants.voice.outgoing.application_sid, env.TWILIO_TWIML_APP_SID);
+  assert.equal(claims.exp - claims.iat, 300);
+
+  const params = { AccountSid: env.TWILIO_ACCOUNT_SID, CallSid: 'CA' + '4'.repeat(32) };
+  const webhook = (signature) => send('/integrations/twilio/voice', {
+    method: 'POST', body: new URLSearchParams(params),
+    headers: { 'X-Twilio-Signature': signature, 'Content-Type': 'application/x-www-form-urlencoded' },
+  });
+  assert.equal((await webhook('invalid-signature')).status, 403);
+  const signed = await webhook(twilio.getExpectedTwilioSignature(env.TWILIO_AUTH_TOKEN, env.TWILIO_VOICE_WEBHOOK_URL, params));
+  assert.equal(signed.status, 200);
+  assert.match(signed.headers.get('content-type'), /text\/xml/);
+  const xml = await signed.text();
+  assert.match(xml, /<Say>Welcome to the Library Operations desk/);
+  assert.doesNotMatch(xml, /<Dial/);
+
+  const socket = io('http://127.0.0.1:' + port + '/inventory', {
+    transports: ['websocket'], autoConnect: false, reconnection: false,
+  });
+  t.after(() => socket.close());
+  const connected = once(socket, 'connect', { signal: AbortSignal.timeout(6000) });
+  socket.connect();
+  await connected;
+  const catalogChanged = once(socket, 'catalog.changed', { signal: AbortSignal.timeout(8000) });
+
   const attempts = await Promise.all([
     send(endpoint, { method: 'POST', token: first.token }),
     send(endpoint, { method: 'POST', token: second.token }),
@@ -106,6 +149,8 @@ test('search, concurrent reservations, ownership, return, and live notification 
     reader.releaseLock();
   }
   assert.match(frames, /BOOK_RESERVED/);
+  await catalogChanged;
+  socket.close();
   assert.deepEqual(await (await send('/notifications', { token: loser.token })).json(), []);
 
   const close = '/reservations/' + reservation.id + '/return';

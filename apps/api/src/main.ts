@@ -8,6 +8,10 @@ import { AccountGuard, AccountsController } from './accounts';
 import { Catalog, CatalogController } from './catalog';
 import { Database } from './database';
 import { Notifications, NotificationsController } from './notifications';
+import { GoogleCalendar } from './integrations/google-calendar';
+import { IntegrationsController } from './integrations/integrations.controller';
+import { TwilioVoice } from './integrations/twilio-voice';
+import { InventoryGateway } from './inventory.gateway';
 
 @Controller('api')
 class HealthController {
@@ -28,8 +32,8 @@ class HealthController {
       return { secret, signOptions: { expiresIn: '1h' } };
     },
   })],
-  controllers: [HealthController, AccountsController, CatalogController, NotificationsController],
-  providers: [Database, AccountGuard, Catalog, Notifications],
+  controllers: [HealthController, AccountsController, CatalogController, NotificationsController, IntegrationsController],
+  providers: [Database, AccountGuard, Catalog, Notifications, GoogleCalendar, TwilioVoice, InventoryGateway],
 })
 class AppModule {}
 

@@ -53,3 +53,7 @@ dialog form, dialog label { display: grid; gap: 9px; }
 dialog form { gap: 13px; }
 @media (max-width: 800px) { main { padding-inline: 21px; } .layout { grid-template-columns: 1fr; } aside { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 525px) { .books, aside { grid-template-columns: 1fr; } .account span { display: none; } }
+.panel li.reservation-actions { align-items: flex-start; flex-direction: column; }
+.integration-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.panel > .integration-actions { margin-top: 10px; }
+.integration-actions a { color: var(--accent); font-weight: 650; }

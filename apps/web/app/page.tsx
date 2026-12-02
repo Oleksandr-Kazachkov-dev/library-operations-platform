@@ -1,6 +1,8 @@
 'use client';
 
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { io } from 'socket.io-client';
+import { VoiceDesk } from './voice-desk';
 
 const base = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 type Book = {
@@ -14,6 +16,8 @@ type Book = {
 type Session = { token: string; account: { name: string; email: string } };
 type Reservation = { id: string; status: 'ACTIVE' | 'RETURNED'; book: Book };
 type Event = { id: string; bookTitle: string; type: 'BOOK_RESERVED' | 'BOOK_RETURNED'; deliveredAt: string };
+type IntegrationStatus = { googleCalendar: boolean; twilioVoice: boolean };
+type CalendarReminder = { eventId: string; htmlLink?: string; dueDate: string };
 type Result = { books: Book[]; page: number; hasMore: boolean };
 const emptyCatalog: Result = { books: [], page: 1, hasMore: false };
 
@@ -21,13 +25,13 @@ class ApiError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
 }
 
-async function request<T>(path: string, options: { token?: string; post?: boolean; body?: object; signal?: AbortSignal } = {}) {
+async function request<T>(path: string, options: { token?: string; post?: boolean; method?: 'PUT'; body?: object; signal?: AbortSignal } = {}) {
   const headers = new Headers();
   if (options.token) headers.set('Authorization', 'Bearer ' + options.token);
   if (options.body) headers.set('Content-Type', 'application/json');
   const response = await fetch(base + '/api' + path, {
     headers,
-    method: options.post ? 'POST' : 'GET',
+    method: options.method ?? (options.post ? 'POST' : 'GET'),
     body: options.body ? JSON.stringify(options.body) : undefined,
     signal: options.signal,
   });
@@ -80,6 +84,10 @@ export default function Dashboard() {
   const [term, setTerm] = useState('');
   const [input, setInput] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const [inventoryVersion, setInventoryVersion] = useState(0);
+  const [integrations, setIntegrations] = useState<IntegrationStatus>({ googleCalendar: false, twilioVoice: false });
+  const [calendarBusy, setCalendarBusy] = useState<string | null>(null);
+  const [calendarLinks, setCalendarLinks] = useState<Record<string, CalendarReminder>>({});
   const [busy, setBusy] = useState(false);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogError, setCatalogError] = useState('');
@@ -97,6 +105,19 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
+    const socket = io(base + '/inventory', { transports: ['websocket'] });
+    socket.on('catalog.changed', () => setInventoryVersion((value) => value + 1));
+    socket.on('connect', () => setInventoryVersion((value) => value + 1));
+    return () => { socket.disconnect(); };
+  }, []);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    request<IntegrationStatus>('/integrations/status', { signal: abort.signal }).then(setIntegrations).catch(() => undefined);
+    return () => abort.abort();
+  }, []);
+
+  useEffect(() => {
     const abort = new AbortController();
     setCatalogLoading(true);
     setCatalogError('');
@@ -105,7 +126,7 @@ export default function Dashboard() {
       .catch((error: unknown) => { if (!abort.signal.aborted) setCatalogError(message(error)); })
       .finally(() => { if (!abort.signal.aborted) setCatalogLoading(false); });
     return () => abort.abort();
-  }, [term, page, refresh]);
+  }, [term, page, refresh, inventoryVersion]);
 
   useEffect(() => {
     if (!session) return;
@@ -184,11 +205,27 @@ export default function Dashboard() {
     } finally { setBusy(false); }
   }
 
+  async function addCalendarReminder(id: string) {
+    if (!session) return;
+    setCalendarBusy(id);
+    setNotice('');
+    try {
+      const reminder = await request<CalendarReminder>('/integrations/google-calendar/reservations/' + id, {
+        method: 'PUT', token: session.token,
+      });
+      setCalendarLinks((links) => ({ ...links, [id]: reminder }));
+      setNotice('Return reminder added for ' + reminder.dueDate + '.');
+    } catch (error) {
+      setNotice(message(error));
+    } finally { setCalendarBusy(null); }
+  }
+
   function signOut() {
     sessionStorage.removeItem('librarySession');
     setSession(null);
     setReservations([]);
     setEvents([]);
+    setCalendarLinks({});
     setNotice('Signed out.');
   }
 
@@ -256,8 +293,19 @@ export default function Dashboard() {
           <section className="panel" aria-labelledby="loans-title">
             <h2 id="loans-title">My reservations</h2>
             {!session ? <p>Sign in to reserve and return books.</p> : active.length === 0 ? <p>No active reservations.</p> : <ul>
-              {active.map((item) => <li key={item.id}><strong>{item.book.title}</strong><button className="secondary" disabled={busy}
-                onClick={() => changeReservation('/reservations/' + item.id + '/return', 'Book returned.')}>Return</button></li>)}
+              {active.map((item) => <li key={item.id} className="reservation-actions">
+                <strong>{item.book.title}</strong>
+                <div className="integration-actions">
+                  <button className="secondary" disabled={busy}
+                    onClick={() => changeReservation('/reservations/' + item.id + '/return', 'Book returned.')}>Return</button>
+                  {integrations.googleCalendar && (calendarLinks[item.id]?.htmlLink
+                    ? <a href={calendarLinks[item.id].htmlLink} target="_blank" rel="noreferrer">Open reminder</a>
+                    : <button className="secondary" disabled={calendarBusy !== null || Boolean(calendarLinks[item.id])}
+                      onClick={() => addCalendarReminder(item.id)}>
+                      {calendarLinks[item.id] ? 'Reminder added' : calendarBusy === item.id ? 'Adding…' : 'Add to Google Calendar'}
+                    </button>)}
+                </div>
+              </li>)}
             </ul>}
           </section>
           <section className="panel" aria-labelledby="activity-title">
@@ -266,6 +314,10 @@ export default function Dashboard() {
               {events.map((item) => <li key={item.id}><span>{item.type === 'BOOK_RESERVED' ? 'Reserved' : 'Returned'} <strong>{item.bookTitle}</strong></span></li>)}
             </ul> : <p>{session ? 'No recent activity.' : 'Your activity appears here after signing in.'}</p>}
           </section>
+          {session && integrations.twilioVoice && <VoiceDesk key={session.account.email} getToken={async () => {
+            const result = await request<{ token: string }>('/integrations/twilio/voice-token', { post: true, token: session.token });
+            return result.token;
+          }} />}
         </aside>
       </div>
 

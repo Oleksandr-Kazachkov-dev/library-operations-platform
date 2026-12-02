@@ -5,6 +5,7 @@ import Redis from 'ioredis';
 import { exhaustMap, map, takeUntil, timer } from 'rxjs';
 import { AccountGuard } from './accounts';
 import { Database } from './database';
+import { liveInventoryChannel } from './inventory.gateway';
 
 const queueName = process.env.LIBRARY_QUEUE_NAME ?? 'library-notifications';
 
@@ -28,6 +29,7 @@ export class Notifications implements OnModuleInit, BeforeApplicationShutdown {
         where: { id: data.eventId, deliveredAt: null },
         data: { deliveredAt: new Date() },
       });
+      await this.redis.publish(liveInventoryChannel(), data.eventId);
     }, { connection: this.redis, concurrency: 4 });
     this.worker.on('error', (error) => this.logger.warn(error.message));
     this.interval = setInterval(() => {
