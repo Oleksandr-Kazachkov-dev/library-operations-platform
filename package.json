@@ -1,0 +1,14 @@
+{
+  "name": "library-operations-platform",
+  "private": true,
+  "workspaces": ["apps/api", "apps/web"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "test": "npm run test -w @library/api",
+    "db:deploy": "npm run db:deploy -w @library/api",
+    "db:seed": "npm run db:seed -w @library/api",
+    "dev:api": "npm run dev -w @library/api",
+    "dev:web": "npm run dev -w @library/web"
+  }
+}

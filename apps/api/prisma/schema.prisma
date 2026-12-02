@@ -1,0 +1,67 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ReservationStatus {
+  ACTIVE
+  RETURNED
+}
+
+enum EventType {
+  BOOK_RESERVED
+  BOOK_RETURNED
+}
+
+model Account {
+  id           String        @id @default(uuid()) @db.Uuid
+  email        String        @unique
+  name         String
+  passwordHash String
+  reservations Reservation[]
+  events       OutboxEvent[]
+}
+
+model Book {
+  id              String        @id @default(uuid()) @db.Uuid
+  slug            String        @unique
+  title           String
+  author          String
+  category        String
+  summary         String
+  totalCopies     Int
+  availableCopies Int
+  reservations    Reservation[]
+
+  @@index([title, id])
+}
+
+model Reservation {
+  id        String            @id @default(uuid()) @db.Uuid
+  accountId String            @db.Uuid
+  bookId    String            @db.Uuid
+  status    ReservationStatus @default(ACTIVE)
+  createdAt DateTime          @default(now())
+  closedAt  DateTime?
+  account   Account           @relation(fields: [accountId], references: [id])
+  book      Book              @relation(fields: [bookId], references: [id])
+
+  @@index([accountId, createdAt])
+}
+
+model OutboxEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @db.Uuid
+  type        EventType
+  bookTitle   String
+  createdAt   DateTime  @default(now())
+  deliveredAt DateTime?
+  account     Account   @relation(fields: [accountId], references: [id])
+
+  @@index([accountId, deliveredAt])
+  @@index([deliveredAt, createdAt])
+}
