@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: integrations-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: integrations-lab
+  template:
+    metadata:
+      labels:
+        app: integrations-lab
+    spec:
+      containers:
+        - name: lab
+          image: integrations-lab:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 4100
+          env:
+            - name: HOST
+              value: "0.0.0.0"
+            - name: LAB_LIVE_MODE
+              value: "false"
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 1000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: integrations-lab
+spec:
+  selector:
+    app: integrations-lab
+  ports:
+    - name: http
+      port: 4100
+      targetPort: http

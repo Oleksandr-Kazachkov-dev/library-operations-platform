@@ -1,0 +1,25 @@
+name: Integrations Lab
+on:
+  push:
+    paths:
+      - 'projects/integrations-lab/**'
+      - '.github/workflows/integrations-lab.yml'
+  pull_request:
+    paths:
+      - 'projects/integrations-lab/**'
+      - '.github/workflows/integrations-lab.yml'
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/integrations-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: projects/integrations-lab/package-lock.json
+      - run: npm ci
+      - run: npm test

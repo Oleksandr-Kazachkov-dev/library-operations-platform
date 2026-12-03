@@ -1,0 +1,9 @@
+image: node:22
+
+stages: [test]
+
+test:
+  stage: test
+  script:
+    - npm ci
+    - npm test

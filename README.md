@@ -125,6 +125,10 @@ HTTP requests get an `X-Request-Id` and a JSON log with the method, route templa
 
 Starting points: [initial migration](apps/api/prisma/migrations/20261202000000_init/migration.sql), [reservation transactions](apps/api/src/reservations/reservations.repository.ts), [dispatcher and SSE](apps/api/src/notifications), [Socket.IO gateway](apps/api/src/inventory), [Twilio](apps/api/src/integrations/twilio-voice), [Google Calendar](apps/api/src/integrations/google-calendar), [billing](apps/api/src/payments), [API integration tests](apps/api/test).
 
+## Standalone projects
+
+[Integrations Lab](projects/integrations-lab) is a separately runnable NestJS and Vue console for delegated Gmail metadata, HubSpot and Odoo contact comparison, Firebase token verification, Agora viewing, and launch-monitor CSV analysis. It includes a fixture mode and a Kubernetes deployment example.
+
 ## Portfolio evidence
 
 | CV area | Where to see it |
@@ -136,4 +140,4 @@ Starting points: [initial migration](apps/api/prisma/migrations/20261202000000_i
 | Docker, Compose, automated testing and CI | [Dockerfile](Dockerfile), [Compose](compose.yml), [integration tests](apps/api/test), and [GitHub Actions](.github/workflows/ci.yml) |
 | MongoDB and JWT API sample | [NestFull](https://github.com/Oleksandr-Kazachkov-dev/NestFull) |
 
-The [engineering profile](https://github.com/Oleksandr-Kazachkov-dev#core-skills) also describes commercial work with Gmail delegation, HubSpot, Odoo, Firebase, Agora, FlightScope, Vue.js, AWS deployment services, Kubernetes, GitLab CI, and other test tooling. Those systems are presented there as experience. This application implements the examples linked in the table.
+The [Integrations Lab](projects/integrations-lab) adds a runnable example for Gmail delegation, HubSpot, Odoo, Firebase, Agora, normalized launch-monitor data, Vue.js, Kubernetes, and GitLab CI. The [engineering profile](https://github.com/Oleksandr-Kazachkov-dev#core-skills) describes the related commercial experience and AWS deployment tooling.
