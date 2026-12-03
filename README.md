@@ -1,6 +1,6 @@
 # Library Operations Platform
 
-A full-stack demo for browsing an engineering library, reserving and returning books, and following personal activity in real time, and trying sandbox payments or recurring library support. The optional Knowledge Assistant answers questions about each reader’s uploaded documents. The complete workflow runs on a local stack with seeded catalog data.
+A full-stack demo for browsing an engineering library, reserving and returning books, following personal activity in real time, and trying sandbox payments or recurring library support. The optional Knowledge Assistant answers questions about each reader’s uploaded documents. The complete workflow runs on a local stack with seeded catalog data.
 
 | Layer | Implementation |
 | --- | --- |
@@ -14,6 +14,12 @@ A full-stack demo for browsing an engineering library, reserving and returning b
 | Applied AI | LangChain, Ollama, Qdrant, MinIO, Neo4j, hybrid retrieval, citations, and offline evaluation |
 | Observability | Structured JSON request logs, request IDs, payment webhook outcomes |
 | Delivery | Docker Compose, GitHub Actions, API integration tests against PostgreSQL and Redis |
+
+## Reservation demo
+
+![Library dashboard showing a catalog search, a reservation with the live activity event, and the return](docs/library-demo.gif)
+
+The recording uses the seeded catalog and a synthetic account. The [reservation integration tests](apps/api/test/flow.test.cjs) cover the underlying workflow against PostgreSQL and Redis.
 
 ## Run the demo
 
